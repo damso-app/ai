@@ -1,0 +1,12 @@
+{
+  "answerId": "ans_001",
+  "questionId": "q_001",
+  "send_user": "최대현",
+  "send_role": "둘째 아들",
+  "question": "자녀에게 들었던 말이나 행동 중 기억에 남는 가장 고마웠던 순간은 언제였나요?",
+  "receive_user": "최기섭",
+  "receive_role": "아버지",
+  "mediaPath": "data/mock_data.mov",
+  "language": "ko",
+  "speakerHint": "최기섭(아버지)"
+}

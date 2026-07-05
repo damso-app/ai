@@ -1,0 +1,23 @@
+{
+  "familyLabel": "대현 가족",
+  "send_user": "최대현",
+  "send_role": "둘째 아들",
+  "question": "자녀에게 들었던 말이나 행동 중 기억에 남는 가장 고마웠던 순간은 언제였나요?",
+  "receive_user": "최기섭",
+  "receive_role": "아버지",
+  "entries": [
+    {
+      "question": "나에게 남기고 싶은 말이 있어?",
+      "quote": "항상 건강하고 네가 하고 싶은 일을 했으면 좋겠어.",
+      "durationMs": 102000
+    },
+    {
+      "question": "요즘 가장 자주 떠오르는 가족 기억은 무엇인가요?",
+      "quote": "다 같이 밥 먹던 시간이 제일 많이 생각나.",
+      "durationMs": 83000
+    }
+  ],
+  "safety": {
+    "reviewRequired": false
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "jobId": "job_001",
+  "failedStep": "llm_processing",
+  "send_user": "최대현",
+  "send_role": "둘째 아들",
+  "question": "나에게 남기고 싶은 말이 있어?",
+  "receive_user": "최기섭",
+  "receive_role": "아버지",
+  "hasTranscript": true
+}

@@ -1,0 +1,56 @@
+.env
+.env.*
+!.env.example
+.git/
+
+# Mock/private media data should stay local.
+data/*
+!data/README.md
+!data/.gitkeep
+
+# Local model caches/checkpoints are large and machine-specific.
+source/models/
+source/stt/faster-whisper/
+
+# Optional local font downloads. Keep the small BMJUA font used by overlay tests.
+source/assets/fonts/*
+!source/assets/fonts/BMJUA/
+!source/assets/fonts/BMJUA/BMJUA_ttf.ttf
+!source/assets/fonts/BMJUA/BMJUA_otf.otf
+
+# Python/runtime artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Logs and local outputs
+*.log
+logs/
+outputs/
+tmp/
+
+# OS/editor files
+.DS_Store
+
+# Local media/test artifacts
+*.mp4
+*.mov
+*.avi
+*.mkv
+*.webm
+*.wav
+*.m4a
+*.mp3
+*.aac
+*.flac
+
+# Model artifacts
+*.onnx
+*.safetensors
+*.pt
+*.pth
+*.ckpt
+*.bin

@@ -180,6 +180,18 @@ DAMSO_AI_WORKER_CONCURRENCY=2
 
 `providerMode=auto`는 local faster-whisper를 먼저 사용하고, 실패하면 OpenRouter STT `microsoft/mai-transcribe-1.5`로 fallback한다. OpenRouter STT는 현재 연동상 전체 transcript 중심이므로 자막 오버레이에는 local faster-whisper의 `segments[].startMs`, `segments[].endMs`를 사용한다.
 
+AI-011 결과 영상 Object Storage 업로드 환경 변수:
+
+```bash
+DAMSO_STORAGE_PROVIDER=gcs
+DAMSO_GCS_BUCKET=
+DAMSO_GCS_PREFIX=damso-ai/overlays
+DAMSO_GCS_PUBLIC_BASE_URL=
+GOOGLE_APPLICATION_CREDENTIALS=
+```
+
+`DAMSO_GCS_BUCKET`과 `GOOGLE_APPLICATION_CREDENTIALS`는 GCP Storage bucket과 service account가 준비된 뒤 채운다. `DAMSO_GCS_PUBLIC_BASE_URL`을 비우면 업로드 성공 시 `outputMediaUrl`은 `gs://bucket/object` 형식으로 반환된다. CDN/public URL을 쓰려면 나중에 base URL을 채운다.
+
 ## 작성 규칙
 
 - 실행 스크립트는 `.sh`로 작성한다.

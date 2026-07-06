@@ -476,7 +476,12 @@ Request:
   "segments": [],
   "runSttIfMissing": true,
   "providerMode": "auto",
-  "segmentationMode": "namo-turn"
+  "segmentationMode": "namo-turn",
+  "uploadToStorage": true,
+  "storageProvider": "gcs",
+  "storageBucket": "",
+  "storagePrefix": "damso-ai/overlays",
+  "storagePublicBaseUrl": ""
 }
 ```
 
@@ -491,6 +496,17 @@ Response:
   "question": "자녀에게 들었던 말이나 행동 중 기억에 남는 가장 고마웠던 순간은 언제였나요?",
   "inputMediaPath": "/workspace/data/mock_data_v2.mp4",
   "outputMediaPath": "/workspace/tmp/AI-011-overlay-mock-data-v2.mp4",
+  "outputMediaUrl": "gs://bucket/damso-ai/overlays/2026/07/06/ans_001-q_001-abc123.mp4",
+  "storageKey": "damso-ai/overlays/2026/07/06/ans_001-q_001-abc123.mp4",
+  "storage": {
+    "uploadRequested": true,
+    "uploaded": true,
+    "provider": "gcs",
+    "bucket": "bucket",
+    "objectName": "damso-ai/overlays/2026/07/06/ans_001-q_001-abc123.mp4",
+    "storageUri": "gs://bucket/damso-ai/overlays/2026/07/06/ans_001-q_001-abc123.mp4",
+    "mediaUrl": "gs://bucket/damso-ai/overlays/2026/07/06/ans_001-q_001-abc123.mp4"
+  },
   "transcript": "우리 아들 현수와 또 우리 딸 현지에게...",
   "sourceSegments": [
     {"startMs": 0, "endMs": 27200, "text": "우리 아들 현수와 또 우리 딸 현지에게..."}
@@ -526,6 +542,8 @@ Response:
 - `pyannote`는 `pyannote/segmentation-3.0` 모델 조건 동의와 HF token이 필요하며, 실패 시 기본 segmentation으로 fallback한다.
 - `namo-turn`은 `videosdk-live/Namo-Turn-Detector-v1-Multilingual` ONNX 모델로 텍스트 turn boundary를 판단한다.
 - `namo-turn` mode에서 `segments`가 비어 있으면 whisper STT와 Namo 모델 prewarm을 병렬로 시작한다. Namo 최종 판단은 transcript가 나온 뒤 수행한다.
+- `uploadToStorage=true`이면 렌더링된 mp4를 Object Storage로 업로드하고 `outputMediaUrl`, `storageKey`, `storage`를 반환한다.
+- GCS 설정은 `DAMSO_GCS_BUCKET`, `DAMSO_GCS_PREFIX`, `DAMSO_GCS_PUBLIC_BASE_URL`, `GOOGLE_APPLICATION_CREDENTIALS` 또는 요청 필드로 나중에 채운다.
 
 ---
 

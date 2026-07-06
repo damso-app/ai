@@ -51,6 +51,13 @@ class OverlaySubtitleRequest(InterviewContextPayload):
         alias="segmentationMode",
         description="none, pyannote, namo-turn 중 하나. 기본 namo-turn. pyannote는 HF token/약관 동의가 필요하다.",
     )
+    upload_to_storage: bool = Field(default=False, alias="uploadToStorage")
+    storage_provider: str | None = Field(default=None, alias="storageProvider")
+    storage_bucket: str | None = Field(default=None, alias="storageBucket")
+    storage_prefix: str | None = Field(default=None, alias="storagePrefix")
+    storage_object_name: str | None = Field(default=None, alias="storageObjectName")
+    storage_public_base_url: str | None = Field(default=None, alias="storagePublicBaseUrl")
+    require_storage_upload: bool = Field(default=False, alias="requireStorageUpload")
 
 
 @router.post("/subtitle")
@@ -92,6 +99,13 @@ async def overlay_subtitle_file_endpoint(
     beam_size: int = Form(default=5, alias="beamSize"),
     vad_filter: bool = Form(default=True, alias="vadFilter"),
     segmentation_mode: str = Form(default="namo-turn", alias="segmentationMode"),
+    upload_to_storage: bool = Form(default=False, alias="uploadToStorage"),
+    storage_provider: str | None = Form(default=None, alias="storageProvider"),
+    storage_bucket: str | None = Form(default=None, alias="storageBucket"),
+    storage_prefix: str | None = Form(default=None, alias="storagePrefix"),
+    storage_object_name: str | None = Form(default=None, alias="storageObjectName"),
+    storage_public_base_url: str | None = Form(default=None, alias="storagePublicBaseUrl"),
+    require_storage_upload: bool = Form(default=False, alias="requireStorageUpload"),
 ) -> dict[str, Any]:
     suffix = Path(file.filename or "").suffix or ".mp4"
     with tempfile.NamedTemporaryFile(prefix="damso_overlay_upload_", suffix=suffix, delete=False) as fp:
@@ -111,6 +125,13 @@ async def overlay_subtitle_file_endpoint(
             language=language,
             speaker_hint=speaker_hint or f"{receive_user}({receive_role})",
             segmentation_mode=segmentation_mode,
+            upload_to_storage=upload_to_storage,
+            storage_provider=storage_provider,
+            storage_bucket=storage_bucket,
+            storage_prefix=storage_prefix,
+            storage_object_name=storage_object_name,
+            storage_public_base_url=storage_public_base_url,
+            require_storage_upload=require_storage_upload,
         )
         result = render_question_subtitle_overlay(
             request,
@@ -154,4 +175,11 @@ def _request_from_payload(payload: OverlaySubtitleRequest, media_path: str) -> O
         language=payload.language,
         speaker_hint=payload.speaker_hint or payload.context_speaker_hint,
         segmentation_mode=payload.segmentation_mode,
+        upload_to_storage=payload.upload_to_storage,
+        storage_provider=payload.storage_provider,
+        storage_bucket=payload.storage_bucket,
+        storage_prefix=payload.storage_prefix,
+        storage_object_name=payload.storage_object_name,
+        storage_public_base_url=payload.storage_public_base_url,
+        require_storage_upload=payload.require_storage_upload,
     )

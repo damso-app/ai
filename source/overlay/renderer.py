@@ -14,6 +14,7 @@ from typing import Any
 from source.common.interview_context import context_from_object
 from source.overlay.segmentation import build_segmented_captions, prewarm_segmentation_model
 from source.overlay.schema import OverlayRenderRequest, OverlaySegment
+from source.storage import StorageUploadConfig, upload_media_file
 from source.stt import SttRequest, transcribe_media
 
 AI_ROOT = Path(__file__).resolve().parents[2]
@@ -173,6 +174,28 @@ def render_question_subtitle_overlay(
         reason = (exc.stderr or exc.stdout or str(exc)).strip()
         return _failed_response(request, f"ffmpeg render failed: {reason[:500]}")
 
+    storage_result = upload_media_file(
+        output_path,
+        StorageUploadConfig.from_env(
+            enabled=request.upload_to_storage,
+            provider=request.storage_provider,
+            bucket=request.storage_bucket,
+            prefix=request.storage_prefix,
+            object_name=request.storage_object_name,
+            public_base_url=request.storage_public_base_url,
+            require_upload=request.require_storage_upload,
+        ),
+        answer_id=request.answer_id,
+        question_id=request.question_id,
+        metadata={
+            "team": "damso",
+            "app": "living-memoir",
+            "answer_id": request.answer_id,
+            "question_id": request.question_id,
+        },
+    )
+    storage_warnings = _storage_warnings(storage_result.to_dict())
+
     return {
         "answerId": request.answer_id,
         "questionId": request.question_id,
@@ -180,6 +203,9 @@ def render_question_subtitle_overlay(
         "interviewContext": context_from_object(request),
         "inputMediaPath": str(media_path),
         "outputMediaPath": str(output_path),
+        "outputMediaUrl": storage_result.media_url,
+        "storageKey": storage_result.storage_key,
+        "storage": storage_result.to_dict(),
         "transcript": transcript,
         "sourceSegments": [segment.to_dict() for segment in source_segments],
         "captionSegments": [segment.to_dict() for segment in caption_segments],
@@ -195,7 +221,7 @@ def render_question_subtitle_overlay(
             "questionFontSize": style["questionFontSize"],
             "subtitleFontSize": style["subtitleFontSize"],
         },
-        "warnings": [*prewarm_warnings, *segmentation_warnings],
+        "warnings": [*prewarm_warnings, *segmentation_warnings, *storage_warnings],
         "meta": {
             "team": "담소",
             "app": "살아있는 회고록",
@@ -210,6 +236,8 @@ def render_question_subtitle_overlay(
             "durationSec": probe["durationSec"],
             "timings": timings,
             "processingSec": round(time.perf_counter() - started_at, 2),
+            "storageUploaded": storage_result.uploaded,
+            "storageProvider": storage_result.provider,
         },
     }
 
@@ -498,6 +526,15 @@ def _first_existing(paths: tuple[Path, ...]) -> Path:
         if path.exists():
             return path
     return paths[-1]
+
+
+def _storage_warnings(storage: dict[str, Any]) -> list[str]:
+    if not storage.get("uploadRequested"):
+        return []
+    if storage.get("uploaded"):
+        return []
+    reason = storage.get("error") or storage.get("skippedReason") or "unknown"
+    return [f"storage_upload_not_completed:{str(reason)[:220]}"]
 
 
 def _is_namo_mode(mode: str) -> bool:

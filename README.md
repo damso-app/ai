@@ -151,8 +151,13 @@ curl -X POST "$DAMSO_AI_BASE_URL/overlay/subtitle-file" \
   -F "receive_role=아버지" \
   -F "outputPath=/workspace/tmp/answer_overlay.mp4" \
   -F "runSttIfMissing=true" \
-  -F "segmentationMode=namo-turn"
+  -F "segmentationMode=namo-turn" \
+  -F "uploadToStorage=true" \
+  -F "storageProvider=gcs" \
+  -F "storagePrefix=damso-ai/overlays"
 ```
+
+GCP Storage bucket과 public/CDN base URL은 나중에 `.env`에 `DAMSO_GCS_BUCKET`, `DAMSO_GCS_PUBLIC_BASE_URL`, `GOOGLE_APPLICATION_CREDENTIALS`로 채우면 됩니다. 설정이 없으면 영상은 생성되고 `storage.uploaded=false`로 반환됩니다.
 
 비동기 Job:
 

@@ -35,7 +35,12 @@
   "speakerHint": "최기섭(아버지)",
   "runSttIfMissing": true,
   "providerMode": "auto",
-  "segmentationMode": "namo-turn"
+  "segmentationMode": "namo-turn",
+  "uploadToStorage": true,
+  "storageProvider": "gcs",
+  "storageBucket": "",
+  "storagePrefix": "damso-ai/overlays",
+  "storagePublicBaseUrl": ""
 }
 ```
 
@@ -56,6 +61,11 @@ speakerHint=최기섭(아버지)
 runSttIfMissing=true
 providerMode=auto
 segmentationMode=namo-turn
+uploadToStorage=true
+storageProvider=gcs
+storageBucket=
+storagePrefix=damso-ai/overlays
+storagePublicBaseUrl=
 ```
 
 ## 성공 응답
@@ -74,6 +84,17 @@ segmentationMode=namo-turn
   },
   "inputMediaPath": "/workspace/data/mock_data_v2.mp4",
   "outputMediaPath": "/workspace/tmp/AI-011-overlay-mock-data-v2.mp4",
+  "outputMediaUrl": "gs://bucket/damso-ai/overlays/2026/07/06/ans_001-q_001-abc123.mp4",
+  "storageKey": "damso-ai/overlays/2026/07/06/ans_001-q_001-abc123.mp4",
+  "storage": {
+    "uploadRequested": true,
+    "uploaded": true,
+    "provider": "gcs",
+    "bucket": "bucket",
+    "objectName": "damso-ai/overlays/2026/07/06/ans_001-q_001-abc123.mp4",
+    "storageUri": "gs://bucket/damso-ai/overlays/2026/07/06/ans_001-q_001-abc123.mp4",
+    "mediaUrl": "gs://bucket/damso-ai/overlays/2026/07/06/ans_001-q_001-abc123.mp4"
+  },
   "transcript": "우리 아들 현수와 또 우리 딸 현지에게...",
   "sourceSegments": [
     {
@@ -123,6 +144,21 @@ segmentationMode=namo-turn
 5. 질문은 영상 전체 구간 상단 중앙에 계속 overlay한다.
 6. 자막은 caption segment 시간에 맞춰 하단 중앙에 overlay한다.
 7. FFmpeg `drawtext`로 mp4 결과물을 생성하고 `outputMediaPath`를 반환한다.
+8. `uploadToStorage=true`이면 Object Storage 업로드를 시도하고 `outputMediaUrl`, `storageKey`, `storage`를 반환한다.
+
+## Object Storage Upload
+
+| Field | 설명 |
+|---|---|
+| `uploadToStorage` | `true`이면 렌더링된 mp4 업로드를 시도 |
+| `storageProvider` | `gcs` 또는 개발용 `local` |
+| `storageBucket` | GCS bucket. 비워두면 `DAMSO_GCS_BUCKET` 사용 |
+| `storagePrefix` | Object key prefix. 기본 `damso-ai/overlays` |
+| `storageObjectName` | 직접 object key를 지정하고 싶을 때 사용 |
+| `storagePublicBaseUrl` | CDN/public URL base. 비워두면 `gs://bucket/object` 반환 |
+| `requireStorageUpload` | 업로드 필수 여부 표시용. 기본 `false` |
+
+GCP Storage bucket과 service account는 추후 준비 후 `.env`의 `DAMSO_GCS_BUCKET`, `GOOGLE_APPLICATION_CREDENTIALS`, `DAMSO_GCS_PUBLIC_BASE_URL`에 채운다. 설정이 없으면 영상 생성은 성공하고 `storage.uploaded=false`, `storage.skippedReason`이 반환된다.
 
 ## Segmentation Mode
 

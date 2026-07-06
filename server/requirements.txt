@@ -5,6 +5,7 @@ evaluate
 fastapi
 faster-whisper==1.2.1
 gradio
+google-cloud-storage
 httpx
 ipywidgets
 jupyterlab

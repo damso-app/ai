@@ -44,6 +44,13 @@ class OverlayRenderRequest:
     language: str = "ko"
     speaker_hint: str | None = None
     segmentation_mode: str = "namo-turn"
+    upload_to_storage: bool = False
+    storage_provider: str | None = None
+    storage_bucket: str | None = None
+    storage_prefix: str | None = None
+    storage_object_name: str | None = None
+    storage_public_base_url: str | None = None
+    require_storage_upload: bool = False
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "OverlayRenderRequest":
@@ -76,6 +83,13 @@ class OverlayRenderRequest:
                 else context.speaker_hint
             ),
             segmentation_mode=str(data.get("segmentationMode", "namo-turn")).strip() or "namo-turn",
+            upload_to_storage=bool(data.get("uploadToStorage", False)),
+            storage_provider=_optional_str(data.get("storageProvider")),
+            storage_bucket=_optional_str(data.get("storageBucket")),
+            storage_prefix=_optional_str(data.get("storagePrefix")),
+            storage_object_name=_optional_str(data.get("storageObjectName")),
+            storage_public_base_url=_optional_str(data.get("storagePublicBaseUrl")),
+            require_storage_upload=bool(data.get("requireStorageUpload", False)),
         )
 
     @property
@@ -87,3 +101,10 @@ class OverlayRenderRequest:
             receive_user=self.receive_user,
             receive_role=self.receive_role,
         ).to_dict()
+
+
+def _optional_str(value: Any) -> str | None:
+    if value is None:
+        return None
+    text = str(value).strip()
+    return text or None

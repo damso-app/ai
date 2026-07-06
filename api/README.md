@@ -256,11 +256,16 @@ curl -X POST http://127.0.0.1:8000/api/v1/ai/overlay/subtitle \
     "outputPath": "tmp/AI-011-overlay-mock-data-v2.mp4",
     "runSttIfMissing": true,
     "providerMode": "auto",
-    "segmentationMode": "namo-turn"
+    "segmentationMode": "namo-turn",
+    "uploadToStorage": true,
+    "storageProvider": "gcs",
+    "storagePrefix": "damso-ai/overlays"
   }'
 ```
 
 `segments`를 직접 넣으면 STT를 다시 돌리지 않고 해당 segment 기준으로 렌더링한다. `segments`가 비어 있고 `runSttIfMissing=true`이면 AI-002 STT를 먼저 실행한다. 질문은 검정 반투명 배경과 함께 영상 전체 구간 상단에 고정되고, 자막은 배경 없이 `captionSegments` 시간에 맞춰 하단에 표시된다. `segmentationMode` 기본값은 `namo-turn`이며 `none`, `pyannote`, `namo-turn`을 지원한다. `namo-turn`에서는 whisper STT와 Namo 모델 prewarm을 병렬로 시작한다. `pyannote`는 Hugging Face 모델 조건 동의가 필요하다.
+
+`uploadToStorage=true`를 넣으면 생성된 mp4를 Object Storage에 업로드한다. GCP Storage bucket이 아직 없으면 `storage.uploaded=false`와 `skippedReason`이 응답에 포함된다. 나중에 `DAMSO_GCS_BUCKET`, `GOOGLE_APPLICATION_CREDENTIALS`, `DAMSO_GCS_PUBLIC_BASE_URL`을 채우면 같은 API로 `outputMediaUrl`이 반환된다.
 
 LangChain output parser 경로를 테스트하려면 optional dependency 설치 후 `"parserMode": "langchain"`을 추가한다.
 

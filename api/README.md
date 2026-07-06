@@ -22,10 +22,11 @@
 | Endpoint | 연결 기능 |
 |---|---|
 | `POST /api/v1/ai/questions/recommend` | 인터뷰 질문 추천 |
-| `POST /api/v1/ai/stt/transcribe` | 답변 영상 STT |
-| `POST /api/v1/ai/stt/transcribe-file` | 업로드 파일 기반 답변 영상 STT |
-| `POST /api/v1/ai/jobs` | 비동기 AI 작업 생성 |
-| `GET /api/v1/ai/jobs/{job_id}` | 비동기 AI 작업 상태/결과 조회 |
+| `POST /api/v1/ai/jobs` | 운영 메인: `mediaUrl` 기반 비동기 AI 작업 생성 |
+| `GET /api/v1/ai/jobs/{job_id}?includeResult=false` | 운영 메인: 상태/소요시간 polling |
+| `GET /api/v1/ai/jobs/{job_id}` | callback 장애 시 결과 polling fallback |
+| `POST /api/v1/ai/stt/transcribe` | 개발/재처리용 경로 기반 답변 영상 STT |
+| `POST /api/v1/ai/stt/transcribe-file` | 개발/테스트용 업로드 파일 기반 답변 영상 STT |
 | `POST /api/v1/ai/summary/generate` | 요약, 명대사, 감정 태그 생성 |
 | `POST /api/v1/ai/quotes/extract` | 대표 명대사 추출 |
 | `POST /api/v1/ai/keywords/emotion-tags` | 감정 태그/키워드 후보 생성 |
@@ -92,7 +93,7 @@ X-Damso-AI-Key: <token>
 
 ## 운영 권장 비동기 Job 흐름
 
-앱서버가 영상 원본을 Object Storage에 업로드한 뒤, AI 서버에는 signed URL 또는 storage path와 인터뷰 컨텍스트만 전달한다. AI 서버는 내부 queue에 작업을 넣고 즉시 `202 Accepted`를 반환한다.
+앱서버가 영상 원본을 Object Storage에 업로드한 뒤, AI 서버에는 signed URL과 인터뷰 컨텍스트만 전달한다. AI 서버는 Redis queue에 작업을 넣고 즉시 `202 Accepted`를 반환한다. 원본 파일 multipart 업로드는 Postman/로컬 검증용으로만 사용한다.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/v1/ai/jobs \
@@ -107,13 +108,38 @@ curl -X POST http://127.0.0.1:8000/api/v1/ai/jobs \
     "receive_user": "최기섭",
     "receive_role": "아버지",
     "mediaUrl": "https://object-storage.example.com/signed/answers/ans_001.mov",
+    "mediaDurationSeconds": 39.9,
     "includeDownstream": true,
     "providerMode": "auto",
     "callbackUrl": "https://app.example.com/internal/ai/jobs/ai_job_001/complete"
   }'
 ```
 
-로컬 구조 확인은 `mediaPath`와 `useMock`으로 할 수 있다.
+생성 응답은 `timingPollUrl`, `estimatedTotalSeconds`, `estimatedRemainingSeconds`, `callbackRegistered`를 포함한다.
+
+```json
+{
+  "jobId": "ai_job_001",
+  "status": "queued",
+  "progress": 0,
+  "timingPollUrl": "/api/v1/ai/jobs/ai_job_001?includeResult=false",
+  "resultDelivery": "callback+polling-fallback",
+  "elapsedSeconds": 0,
+  "estimatedTotalSeconds": 33.97,
+  "estimatedRemainingSeconds": 33.97,
+  "callbackRegistered": true
+}
+```
+
+앱서버는 아래 polling 호출로 소요시간만 갱신한다.
+
+```bash
+curl http://127.0.0.1:8000/api/v1/ai/jobs/ai_job_001?includeResult=false
+```
+
+`includeResult=false`이면 `result` 본문은 응답에서 제외된다. 완료/실패 결과 JSON은 `callbackUrl`로 POST되고, callback 장애 시에만 `includeResult=true` 또는 query 생략으로 결과 polling fallback을 사용한다.
+
+로컬 구조 확인은 `file://` mediaUrl, `mediaPath`, `useMock`으로 할 수 있다.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/v1/ai/jobs \
@@ -127,19 +153,11 @@ curl -X POST http://127.0.0.1:8000/api/v1/ai/jobs \
     "question": "자녀에게 들었던 말이나 행동 중 기억에 남는 가장 고마웠던 순간은 언제였나요?",
     "receive_user": "최기섭",
     "receive_role": "아버지",
-    "mediaPath": "data/mock_data.mov",
+    "mediaUrl": "file:///workspace/data/mock_data.mov",
     "includeDownstream": true,
     "useMock": true
   }'
 ```
-
-상태/결과 조회:
-
-```bash
-curl http://127.0.0.1:8000/api/v1/ai/jobs/ai_job_mock_001
-```
-
-`status`가 `completed`이면 `result.pipelineResults`에 AI-003~AI-009 결과가 들어간다. 실패 시 `result.pipelineResults.AI-010`에 fallback 결과가 들어간다.
 
 ## 기술 스택
 
@@ -203,7 +221,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/ai/stt/transcribe \
   }'
 ```
 
-실제 영상/음성 파일을 multipart로 보낼 수도 있다.
+실제 영상/음성 파일을 multipart로 보내는 방식은 Postman/로컬 검증용이다. 운영에서는 앱서버가 Storage URL을 `POST /api/v1/ai/jobs`의 `mediaUrl`로 넘긴다.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/v1/ai/stt/transcribe-file \

@@ -1,22 +1,25 @@
 # AI Jobs
 
-비동기 AI 작업을 위한 내부 queue와 worker 모듈이다.
+비동기 AI 작업을 위한 Redis queue와 worker 모듈이다.
 
 ## 역할
 
-- `POST /api/v1/ai/jobs` 요청을 in-memory queue에 등록한다.
+- `POST /api/v1/ai/jobs` 요청을 Redis queue에 등록한다.
+- 운영 입력은 원본 파일 업로드가 아니라 Object Storage signed `mediaUrl`을 기준으로 한다.
 - background worker가 media input을 준비한 뒤 AI-002 STT를 실행한다.
 - `includeDownstream=true`이면 AI-003~AI-009 pipeline 결과를 함께 만든다.
-- 완료 또는 실패 상태를 `GET /api/v1/ai/jobs/{job_id}`에서 조회할 수 있게 저장한다.
-- `callbackUrl`이 있으면 최종 job snapshot을 앱서버 callback endpoint로 전송한다.
+- 앱서버는 `GET /api/v1/ai/jobs/{job_id}?includeResult=false`로 상태, 소요시간, 예상 남은 시간을 polling한다.
+- `callbackUrl`이 있으면 완료/실패 시 최종 JSON 결과를 앱서버 callback endpoint로 전송한다.
+- callback 실패나 누락 시에는 `GET /api/v1/ai/jobs/{job_id}`를 polling fallback으로 사용할 수 있다.
 
 ## 현재 구현
 
 - Redis-backed queue
 - daemon background worker
-- local `mediaPath`, HTTP/HTTPS signed `mediaUrl`, optional `s3://` download 지원
+- HTTP/HTTPS signed `mediaUrl`, optional `s3://`, 개발용 `file://`/`mediaPath` 지원
 - Redis 기반 job request/result snapshot 저장
 - memory queue fallback 지원
+- 동적 timing 필드 제공: `elapsedSeconds`, `processingElapsedSeconds`, `estimatedTotalSeconds`, `estimatedRemainingSeconds`
 
 ## 운영 전환 권장
 
@@ -24,7 +27,7 @@
 - worker: API container와 분리된 worker container
 - state: 앱서버 DB의 `ai_jobs` 테이블
 - media: Object Storage signed URL
-- result delivery: callback + polling
+- result delivery: callback-first + polling fallback
 
 Redis backend 실행 환경 변수:
 
@@ -32,6 +35,52 @@ Redis backend 실행 환경 변수:
 DAMSO_AI_QUEUE_BACKEND=redis
 DAMSO_REDIS_URL=redis://damso-redis:6379/0
 DAMSO_REDIS_PREFIX=damso:ai
+DAMSO_AI_ESTIMATE_BASE_SEC=20
+DAMSO_AI_ESTIMATE_PER_MEDIA_SEC=0.35
+DAMSO_CALLBACK_TIMEOUT_SEC=10
+DAMSO_CALLBACK_RETRY_COUNT=3
+DAMSO_CALLBACK_RETRY_BACKOFF_SEC=1
 ```
 
 앱서버 DB의 `ai_jobs`가 최종 영속 상태의 주인이 되는 것을 권장한다. Redis는 queue와 빠른 polling snapshot 용도로 사용한다.
+
+## 운영 API 계약
+
+앱서버는 원본 비디오를 Storage에 먼저 저장하고, AI 서버에는 signed URL만 전달한다.
+
+```json
+{
+  "jobId": "ai_job_001",
+  "answerId": "ans_001",
+  "questionId": "q_001",
+  "send_user": "최대현",
+  "send_role": "둘째 아들",
+  "question": "자녀에게 들었던 말이나 행동 중 기억에 남는 가장 고마웠던 순간은 언제였나요?",
+  "receive_user": "최기섭",
+  "receive_role": "아버지",
+  "mediaUrl": "https://storage.example.com/signed/answers/ans_001.mp4",
+  "mediaDurationSeconds": 39.9,
+  "includeDownstream": true,
+  "providerMode": "auto",
+  "callbackUrl": "https://app.example.com/internal/ai/jobs/ai_job_001/callback",
+  "callbackToken": "server-issued-callback-token"
+}
+```
+
+생성 응답은 `202 Accepted`이며 앱서버는 `timingPollUrl`을 주기적으로 호출한다.
+
+```json
+{
+  "jobId": "ai_job_001",
+  "status": "queued",
+  "progress": 0,
+  "timingPollUrl": "/api/v1/ai/jobs/ai_job_001?includeResult=false",
+  "resultDelivery": "callback+polling-fallback",
+  "elapsedSeconds": 0,
+  "estimatedTotalSeconds": 34,
+  "estimatedRemainingSeconds": 34,
+  "callbackRegistered": true
+}
+```
+
+Polling 응답에서 `includeResult=false`이면 `result` 본문은 제외되고 `hasResult`, `resultOmitted`, `timing`만 확인한다. 최종 AI 결과는 callback payload의 `result`에 포함된다.

@@ -9,11 +9,11 @@
 | ID | 기능 | Endpoint |
 |---|---|---|
 | AI-001 | 인터뷰 질문 추천 | `POST /api/v1/ai/questions/recommend` |
-| AI-002 | 답변 영상 STT | `POST /api/v1/ai/stt/transcribe-file` |
+| AI-002 | 답변 영상 STT | 운영: `POST /api/v1/ai/jobs` with `mediaUrl`, 개발 테스트: `POST /api/v1/ai/stt/transcribe-file` |
 | AI-003~009 | 요약, 명대사, 감정 태그, 후속 질문, 안전검토, 상태, 네컷 메타데이터 | AI-002 pipeline 또는 개별 endpoint |
 | AI-010 | 실패 fallback | `POST /api/v1/ai/fallback/result` |
 | AI-011 | 질문/자막 영상 오버레이 | `POST /api/v1/ai/overlay/subtitle-file` |
-| JOB | 비동기 AI 작업 | `POST /api/v1/ai/jobs`, `GET /api/v1/ai/jobs/{job_id}` |
+| JOB | 비동기 AI 작업 | `POST /api/v1/ai/jobs`, `GET /api/v1/ai/jobs/{job_id}?includeResult=false` |
 
 운영 기본값:
 
@@ -119,7 +119,42 @@ bash 9_funnel_status.sh
 }
 ```
 
-AI-002 업로드 STT:
+AI-002 운영 비동기 STT:
+
+앱서버는 원본 비디오를 Object Storage에 먼저 올리고, AI 서버에는 signed URL만 전달합니다. `POST /jobs` 응답은 즉시 `202 Accepted`이며, 앱서버는 `timingPollUrl`로 소요시간을 polling하고 최종 결과는 `callbackUrl`로 받습니다.
+
+```bash
+curl -X POST "$DAMSO_AI_BASE_URL/jobs" \
+  -H "Content-Type: application/json" \
+  -H "X-Damso-AI-Key: $DAMSO_AI_API_KEY" \
+  -d '{
+    "jobId": "ai_job_001",
+    "answerId": "ans_001",
+    "questionId": "q_001",
+    "send_user": "최대현",
+    "send_role": "둘째 아들",
+    "question": "자녀에게 들었던 말이나 행동 중 기억에 남는 가장 고마웠던 순간은 언제였나요?",
+    "receive_user": "최기섭",
+    "receive_role": "아버지",
+    "mediaUrl": "https://object-storage.example.com/signed/answers/ans_001.mp4",
+    "mediaDurationSeconds": 39.9,
+    "includeDownstream": true,
+    "providerMode": "auto",
+    "callbackUrl": "https://app.example.com/internal/ai/jobs/ai_job_001/callback",
+    "callbackToken": "server-issued-callback-token"
+  }'
+```
+
+Polling:
+
+```bash
+curl -H "X-Damso-AI-Key: $DAMSO_AI_API_KEY" \
+  "$DAMSO_AI_BASE_URL/jobs/ai_job_001?includeResult=false"
+```
+
+`includeResult=false` polling 응답은 `elapsedSeconds`, `processingElapsedSeconds`, `estimatedTotalSeconds`, `estimatedRemainingSeconds`, `progress`, `status`만 확인하는 용도입니다. 완료 결과 JSON은 callback payload의 `result`에 들어갑니다. callback 장애 시에는 `includeResult=true` 또는 query 생략으로 polling fallback을 사용할 수 있습니다.
+
+AI-002 개발 테스트용 업로드 STT:
 
 ```bash
 curl -X POST "$DAMSO_AI_BASE_URL/stt/transcribe-file" \
@@ -159,34 +194,6 @@ curl -X POST "$DAMSO_AI_BASE_URL/overlay/subtitle-file" \
 
 GCP Storage bucket과 public/CDN base URL은 나중에 `.env`에 `DAMSO_GCS_BUCKET`, `DAMSO_GCS_PUBLIC_BASE_URL`, `GOOGLE_APPLICATION_CREDENTIALS`로 채우면 됩니다. 설정이 없으면 영상은 생성되고 `storage.uploaded=false`로 반환됩니다.
 
-비동기 Job:
-
-```bash
-curl -X POST "$DAMSO_AI_BASE_URL/jobs" \
-  -H "Content-Type: application/json" \
-  -H "X-Damso-AI-Key: $DAMSO_AI_API_KEY" \
-  -d '{
-    "jobId": "ai_job_001",
-    "answerId": "ans_001",
-    "questionId": "q_001",
-    "send_user": "최대현",
-    "send_role": "둘째 아들",
-    "question": "자녀에게 들었던 말이나 행동 중 기억에 남는 가장 고마웠던 순간은 언제였나요?",
-    "receive_user": "최기섭",
-    "receive_role": "아버지",
-    "mediaUrl": "https://object-storage.example.com/signed/answers/ans_001.mp4",
-    "includeDownstream": true,
-    "providerMode": "auto"
-  }'
-```
-
-조회:
-
-```bash
-curl -H "X-Damso-AI-Key: $DAMSO_AI_API_KEY" \
-  "$DAMSO_AI_BASE_URL/jobs/ai_job_001"
-```
-
 ## Skill CLIs
 
 컨테이너 안에서 개별 기능을 확인할 수 있습니다.
@@ -204,12 +211,17 @@ python skills/overlay/run_overlay.py --input skills/overlay/mock_input.json
 
 ## Verified Final Test
 
-2026-07-06 기준 Funnel URL로 실제 multipart upload 검증을 완료했습니다.
+2026-07-06 기준 Funnel URL로 실제 `mediaUrl` Job과 multipart upload 검증을 완료했습니다.
 
 | Test | Result |
 |---|---|
 | `GET /health` | 200 OK |
 | 비-health API without key | 401 |
+| AI-002 `POST /jobs` with `mediaUrl` | 202 Accepted |
+| AI-002 Redis job mode | completed, `jobMode=redis_queue` |
+| AI-002 timing polling | `includeResult=false`, result omitted, elapsed/estimated seconds returned |
+| AI-002 callback | delivered, 204, AI-003~AI-009 included |
+| AI-002 polling fallback | `includeResult=true`, result returned |
 | AI-002 upload STT | 200 OK, faster-whisper GPU, fallback false |
 | AI-002 downstream | AI-003~AI-009 포함 |
 | AI-011 overlay upload | 200 OK |

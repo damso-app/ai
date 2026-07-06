@@ -7,7 +7,8 @@
 핵심 변경점:
 
 - 모든 AI API endpoint는 인프라 라우팅 규칙에 따라 `/api/v1/ai/{기능}` 형태를 사용한다.
-- 운영 권장 방식은 `POST /api/v1/ai/jobs`로 비동기 작업을 생성하고 `GET /api/v1/ai/jobs/{job_id}`로 polling하는 구조다.
+- 운영 권장 방식은 앱서버가 Object Storage에 원본 영상을 저장한 뒤 `POST /api/v1/ai/jobs`로 `mediaUrl`만 전달하는 구조다.
+- 앱서버는 `GET /api/v1/ai/jobs/{job_id}?includeResult=false`로 소요시간/진행률을 polling하고, 완료 결과 JSON은 `callbackUrl`로 받는다.
 - `AI-002 STT` API를 호출하면 STT 결과와 함께 AI-003~AI-009 후속 결과가 `pipelineResults`로 반환된다.
 - STT 또는 후속 처리 실패 시 `pipelineResults`에 AI-008 실패 상태와 AI-010 fallback 결과가 반환된다.
 - AI-011은 AI-002 STT segment를 기반으로 질문과 자막을 영상에 렌더링한다.
@@ -76,10 +77,11 @@ X-Damso-AI-Key: <token>
 | ID | Endpoint | Purpose | 기본 사용 여부 |
 |---|---|---|---|
 | AI-001 | `POST /api/v1/ai/questions/recommend` | 인터뷰 질문 추천 | 직접 호출 |
-| JOB | `POST /api/v1/ai/jobs` | 비동기 AI 작업 생성 | 운영 메인 |
-| JOB | `GET /api/v1/ai/jobs/{job_id}` | 비동기 AI 작업 상태/결과 조회 | 운영 메인 |
-| AI-002 | `POST /api/v1/ai/stt/transcribe` | 경로 기반 STT + 후속 AI 일괄 처리 | 메인 |
-| AI-002 | `POST /api/v1/ai/stt/transcribe-file` | 업로드 기반 STT + 후속 AI 일괄 처리 | 메인 |
+| JOB | `POST /api/v1/ai/jobs` | `mediaUrl` 기반 비동기 AI 작업 생성 | 운영 메인 |
+| JOB | `GET /api/v1/ai/jobs/{job_id}?includeResult=false` | 소요시간/진행률 polling | 운영 메인 |
+| JOB | `GET /api/v1/ai/jobs/{job_id}` | callback 장애 시 결과 polling fallback | 예외 대응 |
+| AI-002 | `POST /api/v1/ai/stt/transcribe` | 경로 기반 STT + 후속 AI 일괄 처리 | 개발/재처리 |
+| AI-002 | `POST /api/v1/ai/stt/transcribe-file` | 업로드 기반 STT + 후속 AI 일괄 처리 | 개발/테스트 |
 | AI-003 | `POST /api/v1/ai/summary/generate` | 다이어리 요약 생성 | 부분 재처리 |
 | AI-004 | `POST /api/v1/ai/quotes/extract` | 대표 명대사 추출 | 부분 재처리 |
 | AI-005 | `POST /api/v1/ai/keywords/emotion-tags` | 감정 태그 생성 | 부분 재처리 |
@@ -95,7 +97,15 @@ X-Damso-AI-Key: <token>
 
 ## 4. 운영 권장 비동기 Job Mode
 
-운영 환경에서는 앱서버가 영상을 Object Storage에 저장하고, AI 서버에는 signed URL 또는 storage path와 인터뷰 컨텍스트를 전달한다. AI 서버는 내부 queue에 작업을 넣고 즉시 `202 Accepted`를 반환한다.
+운영 환경에서는 앱서버가 영상을 Object Storage에 저장하고, AI 서버에는 signed URL인 `mediaUrl`과 인터뷰 컨텍스트만 전달한다. AI 서버는 Redis queue에 작업을 넣고 즉시 `202 Accepted`를 반환한다.
+
+역할 분리:
+
+- 웹/앱서버: 원본 비디오 Storage 적재, signed URL 발급, AI job 생성, polling 상태 표시, callback 수신, DB 저장
+- AI 서버: `mediaUrl` 다운로드, AI-002 STT, AI-003~AI-009 후속 처리, AI-010 fallback, 최종 JSON callback 전송
+- Redis: job queue와 polling snapshot 저장
+
+파일 multipart 업로드 endpoint는 Postman/로컬 검증용으로 유지한다. 운영에서는 원본 파일을 AI 서버에 직접 업로드하지 않는다.
 
 Request:
 
@@ -114,9 +124,11 @@ POST /api/v1/ai/jobs
   "receive_user": "최기섭",
   "receive_role": "아버지",
   "mediaUrl": "https://object-storage.example.com/signed/answers/ans_001.mov",
+  "mediaDurationSeconds": 39.9,
   "includeDownstream": true,
   "providerMode": "auto",
-  "callbackUrl": "https://app.example.com/internal/ai/jobs/ai_job_001/complete"
+  "callbackUrl": "https://app.example.com/internal/ai/jobs/ai_job_001/complete",
+  "callbackToken": "server-issued-callback-token"
 }
 ```
 
@@ -132,7 +144,15 @@ POST /api/v1/ai/jobs
   "currentStepLabel": "AI 작업 대기 중",
   "queuePosition": 1,
   "pollUrl": "/api/v1/ai/jobs/ai_job_001",
+  "timingPollUrl": "/api/v1/ai/jobs/ai_job_001?includeResult=false",
   "callbackRegistered": true,
+  "resultDelivery": "callback+polling-fallback",
+  "mediaSourceType": "mediaUrl",
+  "mediaDurationSeconds": 39.9,
+  "elapsedSeconds": 0,
+  "processingElapsedSeconds": 0,
+  "estimatedTotalSeconds": 33.97,
+  "estimatedRemainingSeconds": 33.97,
   "result": null
 }
 ```
@@ -140,10 +160,36 @@ POST /api/v1/ai/jobs
 Polling:
 
 ```text
-GET /api/v1/ai/jobs/{job_id}
+GET /api/v1/ai/jobs/{job_id}?includeResult=false
 ```
 
-완료 응답은 `status=completed`이며 `result.pipelineResults`에 AI-003~AI-009 결과를 포함한다. 실패 시 `status=failed`이며 `result.pipelineResults.AI-010`에 fallback 결과를 포함한다.
+Polling 응답은 진행률과 소요시간 확인용이다.
+
+```json
+{
+  "jobId": "ai_job_001",
+  "status": "processing",
+  "progress": 35,
+  "currentStepLabel": "AI-002 STT 처리 중",
+  "elapsedSeconds": 12.4,
+  "processingElapsedSeconds": 8.9,
+  "estimatedTotalSeconds": 33.97,
+  "estimatedRemainingSeconds": 21.57,
+  "hasResult": false,
+  "resultOmitted": true,
+  "resultDelivery": "callback"
+}
+```
+
+Callback:
+
+```text
+POST {callbackUrl}
+Authorization: Bearer {callbackToken}
+Content-Type: application/json
+```
+
+완료 callback payload는 `status=completed`이며 `result.pipelineResults`에 AI-003~AI-009 결과를 포함한다. 실패 callback payload는 `status=failed`이며 `result.pipelineResults.AI-010`에 fallback 결과를 포함한다. callback 장애 시 웹서버는 `GET /api/v1/ai/jobs/{job_id}` 또는 `includeResult=true`로 최종 결과를 polling fallback 받을 수 있다.
 
 권장 기술 스택:
 
@@ -153,7 +199,7 @@ GET /api/v1/ai/jobs/{job_id}
 | Queue | Redis-backed queue | Redis + RQ/Celery 또는 RabbitMQ |
 | Worker | API 내장 background worker | 별도 worker process/container |
 | Storage | signed URL download | S3 호환 Object Storage + signed URL + lifecycle |
-| Result delivery | callback + polling | callback retry + polling + app DB 저장 |
+| Result delivery | callback-first + timing polling | callback retry + polling fallback + app DB 저장 |
 | Security | API key/callback token | private network, mTLS/API key, short-lived signed URL |
 
 역할 분리:
@@ -167,14 +213,19 @@ Redis queue 환경 변수:
 DAMSO_AI_QUEUE_BACKEND=redis
 DAMSO_REDIS_URL=redis://damso-redis:6379/0
 DAMSO_REDIS_PREFIX=damso:ai
+DAMSO_AI_ESTIMATE_BASE_SEC=20
+DAMSO_AI_ESTIMATE_PER_MEDIA_SEC=0.35
+DAMSO_CALLBACK_TIMEOUT_SEC=10
+DAMSO_CALLBACK_RETRY_COUNT=3
+DAMSO_CALLBACK_RETRY_BACKOFF_SEC=1
 ```
 
 ---
 
-## 5. 메인 API 처리 흐름
+## 5. AI 처리 흐름
 
 ```text
-답변 영상/음성 입력
+Storage URL 또는 개발용 파일 입력
 -> AI-002 STT
 -> AI-003 다이어리 요약
 -> AI-004 대표 명대사 추출
@@ -183,7 +234,7 @@ DAMSO_REDIS_PREFIX=damso:ai
 -> AI-007 민감정보/공유 검토
 -> AI-008 처리 상태 산출
 -> AI-009 인생네컷 메타데이터
--> 단일 API 응답 반환
+-> 운영은 callback, 개발 endpoint는 단일 API 응답 반환
 ```
 
 실패 흐름:
@@ -197,7 +248,7 @@ STT 실패 또는 후속 처리 실패
 
 ---
 
-## 6. AI-002 JSON Path Mode
+## 6. AI-002 JSON Path Mode, 개발/재처리용
 
 Endpoint:
 
@@ -229,7 +280,7 @@ Request:
 
 ---
 
-## 7. AI-002 Multipart Upload Mode
+## 7. AI-002 Multipart Upload Mode, 개발/테스트용
 
 Endpoint:
 

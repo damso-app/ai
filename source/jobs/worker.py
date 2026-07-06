@@ -4,6 +4,7 @@ import copy
 import json
 import os
 import queue
+import subprocess
 import tempfile
 import threading
 import time
@@ -37,6 +38,8 @@ def enqueue_ai_job(request: AiJobRequest) -> dict[str, Any]:
 
     job_id = request.job_id or _generate_job_id(request)
     request = replace(request, job_id=job_id)
+    now = _now_iso()
+    estimated_total_seconds = _estimate_total_seconds(request)
     snapshot = {
         "jobId": job_id,
         "answerId": request.answer_id,
@@ -46,12 +49,34 @@ def enqueue_ai_job(request: AiJobRequest) -> dict[str, Any]:
         "currentStepLabel": "AI 작업 대기 중",
         "queuePosition": _current_queue_size() + 1,
         "pollUrl": f"/api/v1/ai/jobs/{job_id}",
+        "timingPollUrl": f"/api/v1/ai/jobs/{job_id}?includeResult=false",
         "callbackRegistered": bool(request.callback_url),
+        "callbackUrlRegistered": bool(request.callback_url),
+        "resultDelivery": "callback+polling-fallback" if request.callback_url else "polling",
+        "mediaSourceType": _media_source_type(request),
+        "mediaDurationSeconds": request.media_duration_seconds,
+        "estimatedProcessingSeconds": request.estimated_processing_seconds,
+        "estimatedTotalSeconds": estimated_total_seconds,
+        "estimatedRemainingSeconds": estimated_total_seconds,
+        "elapsedSeconds": 0,
+        "processingElapsedSeconds": 0,
+        "timing": {
+            "queuedAt": now,
+            "startedAt": None,
+            "completedAt": None,
+            "elapsedSeconds": 0,
+            "processingElapsedSeconds": 0,
+            "estimatedTotalSeconds": estimated_total_seconds,
+            "estimatedRemainingSeconds": estimated_total_seconds,
+        },
         "interviewContext": request.interview_context,
         "result": None,
         "error": None,
-        "createdAt": _now_iso(),
-        "updatedAt": _now_iso(),
+        "createdAt": now,
+        "queuedAt": now,
+        "startedAt": None,
+        "completedAt": None,
+        "updatedAt": now,
     }
 
     if _use_redis():
@@ -69,13 +94,14 @@ def enqueue_ai_job(request: AiJobRequest) -> dict[str, Any]:
 
 def get_ai_job(job_id: str) -> dict[str, Any] | None:
     if _use_redis():
-        return _get_ai_job_redis(job_id)
+        snapshot = _get_ai_job_redis(job_id)
+        return _with_dynamic_timing(snapshot) if snapshot is not None else None
 
     with _LOCK:
         snapshot = _JOBS.get(job_id)
         if snapshot is None:
             return None
-        return copy.deepcopy(snapshot)
+        return _with_dynamic_timing(copy.deepcopy(snapshot))
 
 
 def start_job_workers() -> None:
@@ -141,6 +167,7 @@ def _redis_worker_loop() -> None:
 
 def _run_job(job_id: str, request: AiJobRequest) -> None:
     started_at = time.perf_counter()
+    started_at_iso = _now_iso()
     temp_media_path: Path | None = None
 
     try:
@@ -150,8 +177,18 @@ def _run_job(job_id: str, request: AiJobRequest) -> None:
             progress=10,
             currentStepLabel="영상 입력 준비 중",
             queuePosition=0,
+            startedAt=started_at_iso,
         )
         media_path, temp_media_path = _prepare_media_input(request)
+        media_duration_seconds = request.media_duration_seconds or _probe_media_duration_seconds(media_path)
+        if media_duration_seconds:
+            _update_job(
+                job_id,
+                mediaDurationSeconds=round(media_duration_seconds, 3),
+                estimatedTotalSeconds=_estimate_total_seconds(
+                    replace(request, media_duration_seconds=media_duration_seconds)
+                ),
+            )
 
         stt_request = SttRequest(
             answer_id=request.answer_id,
@@ -210,6 +247,8 @@ def _run_job(job_id: str, request: AiJobRequest) -> None:
             currentStepLabel=label,
             result=result,
             error=_failure_reason(result) if failed else None,
+            completedAt=_now_iso(),
+            estimatedRemainingSeconds=0,
         )
     except Exception as exc:
         failed_result = _build_job_failure_result(job_id, request, exc)
@@ -220,6 +259,8 @@ def _run_job(job_id: str, request: AiJobRequest) -> None:
             currentStepLabel="AI 처리 실패",
             result=failed_result,
             error=f"{type(exc).__name__}: {str(exc)[:200]}",
+            completedAt=_now_iso(),
+            estimatedRemainingSeconds=0,
         )
     finally:
         if temp_media_path is not None:
@@ -252,9 +293,23 @@ def _download_media_url(media_url: str) -> tuple[str, Path]:
         suffix = Path(parsed.path).suffix or ".bin"
         with tempfile.NamedTemporaryFile(prefix="damso_ai_job_", suffix=suffix, delete=False) as fp:
             temp_path = Path(fp.name)
-            timeout = float(os.getenv("DAMSO_MEDIA_DOWNLOAD_TIMEOUT_SEC", "30"))
-            with urlopen(media_url, timeout=timeout) as response:
-                fp.write(response.read())
+            try:
+                timeout = float(os.getenv("DAMSO_MEDIA_DOWNLOAD_TIMEOUT_SEC", "30"))
+                max_bytes = int(os.getenv("DAMSO_MEDIA_DOWNLOAD_MAX_BYTES", "0") or "0")
+                downloaded = 0
+                request = Request(media_url, headers={"User-Agent": "damso-ai/1.0"})
+                with urlopen(request, timeout=timeout) as response:
+                    while True:
+                        chunk = response.read(1024 * 1024)
+                        if not chunk:
+                            break
+                        downloaded += len(chunk)
+                        if max_bytes > 0 and downloaded > max_bytes:
+                            raise RuntimeError("mediaUrl download exceeded DAMSO_MEDIA_DOWNLOAD_MAX_BYTES.")
+                        fp.write(chunk)
+            except Exception:
+                temp_path.unlink(missing_ok=True)
+                raise
         return str(temp_path), temp_path
 
     if parsed.scheme == "file":
@@ -300,28 +355,37 @@ def _deliver_callback(job_id: str, request: AiJobRequest) -> None:
         headers["Authorization"] = f"Bearer {request.callback_token}"
 
     body = json.dumps(snapshot, ensure_ascii=False).encode("utf-8")
-    http_request = Request(request.callback_url, data=body, headers=headers, method="POST")
-    try:
-        timeout = float(os.getenv("DAMSO_CALLBACK_TIMEOUT_SEC", "10"))
-        with urlopen(http_request, timeout=timeout) as response:
-            callback_status = int(response.status)
-        _update_job(
-            job_id,
-            callbackDelivery={
-                "delivered": 200 <= callback_status < 300,
+    timeout = float(os.getenv("DAMSO_CALLBACK_TIMEOUT_SEC", "10"))
+    max_attempts = max(1, int(os.getenv("DAMSO_CALLBACK_RETRY_COUNT", "3")))
+    backoff_sec = max(0.0, float(os.getenv("DAMSO_CALLBACK_RETRY_BACKOFF_SEC", "1")))
+    last_delivery: dict[str, Any] = {}
+
+    for attempt in range(1, max_attempts + 1):
+        http_request = Request(request.callback_url, data=body, headers=headers, method="POST")
+        try:
+            with urlopen(http_request, timeout=timeout) as response:
+                callback_status = int(response.status)
+            delivered = 200 <= callback_status < 300
+            last_delivery = {
+                "delivered": delivered,
                 "statusCode": callback_status,
+                "attempts": attempt,
                 "deliveredAt": _now_iso(),
-            },
-        )
-    except Exception as exc:
-        _update_job(
-            job_id,
-            callbackDelivery={
+            }
+            if delivered:
+                _update_job(job_id, callbackDelivery=last_delivery)
+                return
+        except Exception as exc:
+            last_delivery = {
                 "delivered": False,
                 "error": f"{type(exc).__name__}: {str(exc)[:160]}",
+                "attempts": attempt,
                 "deliveredAt": _now_iso(),
-            },
-        )
+            }
+        if attempt < max_attempts and backoff_sec > 0:
+            time.sleep(backoff_sec * attempt)
+
+    _update_job(job_id, callbackDelivery=last_delivery)
 
 
 def _update_job(job_id: str, **updates: Any) -> None:
@@ -333,6 +397,7 @@ def _update_job(job_id: str, **updates: Any) -> None:
         snapshot = _JOBS.get(job_id)
         if snapshot is None:
             return
+        updates = _merge_timing_updates(snapshot, updates)
         snapshot.update(updates)
         snapshot["updatedAt"] = _now_iso()
 
@@ -448,9 +513,161 @@ def _update_job_redis(job_id: str, **updates: Any) -> None:
     snapshot = _json_loads(raw_value)
     if not isinstance(snapshot, dict):
         return
+    updates = _merge_timing_updates(snapshot, updates)
     snapshot.update(updates)
     snapshot["updatedAt"] = _now_iso()
     client.set(job_key, _json_dumps(snapshot))
+
+
+def _merge_timing_updates(snapshot: dict[str, Any], updates: dict[str, Any]) -> dict[str, Any]:
+    if not updates:
+        return updates
+    updated = dict(updates)
+    timing_updates: dict[str, Any] = {}
+    for top_key, timing_key in (
+        ("queuedAt", "queuedAt"),
+        ("startedAt", "startedAt"),
+        ("completedAt", "completedAt"),
+        ("estimatedTotalSeconds", "estimatedTotalSeconds"),
+        ("estimatedRemainingSeconds", "estimatedRemainingSeconds"),
+    ):
+        if top_key in updated:
+            timing_updates[timing_key] = updated[top_key]
+    if timing_updates:
+        existing_timing = updated.get("timing") or snapshot.get("timing")
+        timing = dict(existing_timing) if isinstance(existing_timing, dict) else {}
+        timing.update(timing_updates)
+        updated["timing"] = timing
+    return updated
+
+
+def _with_dynamic_timing(snapshot: dict[str, Any]) -> dict[str, Any]:
+    result = copy.deepcopy(snapshot)
+    now = datetime.now(timezone.utc)
+    created_at = _parse_iso(result.get("createdAt") or result.get("queuedAt")) or now
+    started_at = _parse_iso(result.get("startedAt"))
+    completed_at = _parse_iso(result.get("completedAt"))
+    terminal_at = completed_at or now
+    elapsed_seconds = max(0.0, (terminal_at - created_at).total_seconds())
+    processing_elapsed_seconds = (
+        max(0.0, (terminal_at - started_at).total_seconds()) if started_at else 0.0
+    )
+    estimated_total_seconds = _coerce_float(result.get("estimatedTotalSeconds"))
+    if estimated_total_seconds is None:
+        estimated_total_seconds = _estimate_total_seconds_from_snapshot(result)
+    status = str(result.get("status") or "")
+    estimated_remaining_seconds = (
+        0.0
+        if status in {"completed", "failed"}
+        else max(0.0, estimated_total_seconds - elapsed_seconds)
+    )
+
+    result["elapsedSeconds"] = round(elapsed_seconds, 2)
+    result["processingElapsedSeconds"] = round(processing_elapsed_seconds, 2)
+    result["estimatedTotalSeconds"] = round(estimated_total_seconds, 2)
+    result["estimatedRemainingSeconds"] = round(estimated_remaining_seconds, 2)
+    timing = dict(result.get("timing") or {})
+    timing.update(
+        {
+            "queuedAt": result.get("queuedAt") or result.get("createdAt"),
+            "startedAt": result.get("startedAt"),
+            "completedAt": result.get("completedAt"),
+            "elapsedSeconds": result["elapsedSeconds"],
+            "processingElapsedSeconds": result["processingElapsedSeconds"],
+            "estimatedTotalSeconds": result["estimatedTotalSeconds"],
+            "estimatedRemainingSeconds": result["estimatedRemainingSeconds"],
+        }
+    )
+    result["timing"] = timing
+    return result
+
+
+def _estimate_total_seconds(request: AiJobRequest) -> float:
+    explicit = _coerce_float(request.estimated_processing_seconds)
+    if explicit is not None and explicit > 0:
+        return round(explicit, 2)
+    duration = _coerce_float(request.media_duration_seconds) or 0.0
+    base = _env_float("DAMSO_AI_ESTIMATE_BASE_SEC", 20.0)
+    factor = _env_float("DAMSO_AI_ESTIMATE_PER_MEDIA_SEC", 0.35)
+    minimum = _env_float("DAMSO_AI_ESTIMATE_MIN_SEC", 15.0)
+    maximum = _env_float("DAMSO_AI_ESTIMATE_MAX_SEC", 900.0)
+    estimate = max(minimum, base + duration * factor)
+    return round(min(maximum, estimate), 2)
+
+
+def _estimate_total_seconds_from_snapshot(snapshot: dict[str, Any]) -> float:
+    explicit = _coerce_float(snapshot.get("estimatedProcessingSeconds"))
+    if explicit is not None and explicit > 0:
+        return explicit
+    duration = _coerce_float(snapshot.get("mediaDurationSeconds")) or 0.0
+    base = _env_float("DAMSO_AI_ESTIMATE_BASE_SEC", 20.0)
+    factor = _env_float("DAMSO_AI_ESTIMATE_PER_MEDIA_SEC", 0.35)
+    minimum = _env_float("DAMSO_AI_ESTIMATE_MIN_SEC", 15.0)
+    maximum = _env_float("DAMSO_AI_ESTIMATE_MAX_SEC", 900.0)
+    return min(maximum, max(minimum, base + duration * factor))
+
+
+def _probe_media_duration_seconds(media_path: str) -> float | None:
+    try:
+        result = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-show_entries",
+                "format=duration",
+                "-of",
+                "default=noprint_wrappers=1:nokey=1",
+                str(media_path),
+            ],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        duration = _coerce_float(result.stdout.strip())
+        return duration if duration and duration > 0 else None
+    except Exception:
+        return None
+
+
+def _media_source_type(request: AiJobRequest) -> str:
+    if request.media_url:
+        return "mediaUrl"
+    if request.media_storage_key:
+        return "mediaStorageKey"
+    if request.media_path:
+        return "mediaPath"
+    return "none"
+
+
+def _parse_iso(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        text = str(value).replace("Z", "+00:00")
+        parsed = datetime.fromisoformat(text)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+    except Exception:
+        return None
+
+
+def _coerce_float(value: Any) -> float | None:
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _env_float(name: str, default: float) -> float:
+    try:
+        return float(os.getenv(name, str(default)))
+    except ValueError:
+        return default
 
 
 def _queue_backend() -> str:

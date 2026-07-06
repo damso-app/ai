@@ -16,6 +16,8 @@ class AiJobRequest:
     media_path: str | None = None
     media_url: str | None = None
     media_storage_key: str | None = None
+    media_duration_seconds: float | None = None
+    estimated_processing_seconds: float | None = None
     language: str = "ko"
     speaker_hint: str | None = None
     provider_mode: str = "auto"

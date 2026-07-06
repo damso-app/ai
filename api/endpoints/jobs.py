@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, status
@@ -19,6 +20,8 @@ class AiJobCreatePayload(InterviewContextPayload):
     media_path: str | None = Field(default=None, alias="mediaPath")
     media_url: str | None = Field(default=None, alias="mediaUrl")
     media_storage_key: str | None = Field(default=None, alias="mediaStorageKey")
+    media_duration_seconds: float | None = Field(default=None, alias="mediaDurationSeconds")
+    estimated_processing_seconds: float | None = Field(default=None, alias="estimatedProcessingSeconds")
     language: str = "ko"
     speaker_hint: str | None = Field(default=None, alias="speakerHint")
     provider_mode: str = Field(
@@ -54,6 +57,8 @@ def create_ai_job_endpoint(payload: AiJobCreatePayload) -> dict[str, Any]:
         media_path=payload.media_path,
         media_url=payload.media_url,
         media_storage_key=payload.media_storage_key,
+        media_duration_seconds=payload.media_duration_seconds,
+        estimated_processing_seconds=payload.estimated_processing_seconds,
         language=payload.language,
         speaker_hint=payload.speaker_hint or payload.context_speaker_hint,
         provider_mode=payload.provider_mode,
@@ -83,10 +88,15 @@ def get_job_status_endpoint(
     receive_role: str = Query(default="가족"),
     status_value: str | None = Query(default=None, alias="status"),
     review_required: bool = Query(default=False, alias="reviewRequired"),
+    include_result: bool = Query(
+        default=True,
+        alias="includeResult",
+        description="false이면 polling용으로 result 본문을 제외하고 상태/소요시간만 반환한다.",
+    ),
 ) -> dict[str, Any]:
     job = get_ai_job(job_id)
     if job is not None:
-        return job
+        return _format_job_polling_response(job, include_result=include_result)
 
     if status_value is None and not question:
         raise HTTPException(status_code=404, detail=f"AI job not found: {job_id}")
@@ -102,3 +112,18 @@ def get_job_status_endpoint(
         review_required=review_required,
     )
     return calculate_processing_status(request)
+
+
+def _format_job_polling_response(job: dict[str, Any], *, include_result: bool) -> dict[str, Any]:
+    response = copy.deepcopy(job)
+    has_result = response.get("result") is not None
+    response["hasResult"] = has_result
+    if not include_result:
+        response.pop("result", None)
+        response["resultOmitted"] = True
+        response["resultDelivery"] = (
+            "callback" if response.get("callbackRegistered") else "polling-use-includeResult-true"
+        )
+    else:
+        response["resultOmitted"] = False
+    return response

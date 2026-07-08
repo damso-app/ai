@@ -121,7 +121,7 @@ bash 9_funnel_status.sh
 
 AI-002 운영 비동기 STT:
 
-앱서버는 원본 비디오를 Object Storage에 먼저 올리고, AI 서버에는 signed URL만 전달합니다. `POST /jobs` 응답은 즉시 `202 Accepted`이며, 앱서버는 `timingPollUrl`로 소요시간을 polling하고 최종 결과는 `callbackUrl`로 받습니다.
+앱서버는 원본 비디오를 GCS에 먼저 올리고, AI 서버에는 GCS signed download URL만 전달합니다. 가공 영상이 필요하면 GCS signed PUT URL을 `editedVideoUploadUrl`로 함께 보냅니다. `POST /jobs` 응답은 즉시 `202 Accepted`이며, 앱서버는 `timingPollUrl`로 소요시간을 polling하고 최종 결과는 `callbackUrl`로 받습니다.
 
 ```bash
 curl -X POST "$DAMSO_AI_BASE_URL/jobs" \
@@ -136,7 +136,8 @@ curl -X POST "$DAMSO_AI_BASE_URL/jobs" \
     "question": "자녀에게 들었던 말이나 행동 중 기억에 남는 가장 고마웠던 순간은 언제였나요?",
     "receive_user": "최기섭",
     "receive_role": "아버지",
-    "mediaUrl": "https://object-storage.example.com/signed/answers/ans_001.mp4",
+    "mediaUrl": "https://storage.googleapis.com/damso-videos/answers/ans_001.mp4?X-Goog-Algorithm=...",
+    "editedVideoUploadUrl": "https://storage.googleapis.com/damso-videos/answers/ans_001_edited.mp4?X-Goog-Algorithm=...",
     "mediaDurationSeconds": 39.9,
     "includeDownstream": true,
     "providerMode": "auto",

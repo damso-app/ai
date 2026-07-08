@@ -73,7 +73,7 @@
 
 ## 향후 계획
 
-- AI 결과를 Object Storage에 업로드하고 `outputMediaUrl`을 반환하도록 확장
+- AI 결과를 GCS에 업로드하고 `outputMediaUrl`을 반환하도록 확장
 - callback retry, job retry, dead-letter queue 추가
 - 다중 화자 diarization과 speaker label 고도화
 - LLM 기반 요약/명대사 품질 개선

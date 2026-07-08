@@ -1,6 +1,6 @@
-# Object Storage
+# GCS Storage
 
-AI가 생성한 결과 파일을 Object Storage로 보내는 공통 모듈이다.
+AI가 생성한 결과 파일을 GCS로 보내는 공통 모듈이다. 개발 중에는 `local` provider로 파일 복사 mock을 사용할 수 있다.
 
 ## 지원 provider
 

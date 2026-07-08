@@ -16,8 +16,16 @@ class AiJobRequest:
     media_path: str | None = None
     media_url: str | None = None
     media_storage_key: str | None = None
+    edited_video_upload_url: str | None = None
+    edited_video_upload_method: str = "PUT"
+    edited_video_content_type: str = "video/mp4"
+    process_edited_video: bool | None = None
+    require_edited_video_upload: bool = False
+    segmentation_mode: str = "namo-turn"
     media_duration_seconds: float | None = None
     estimated_processing_seconds: float | None = None
+    timeout_seconds: float | None = None
+    trace_id: str | None = None
     language: str = "ko"
     speaker_hint: str | None = None
     provider_mode: str = "auto"

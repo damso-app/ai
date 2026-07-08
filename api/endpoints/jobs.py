@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import Field
 
 from api.endpoints.common import InterviewContextPayload
-from source.jobs import AiJobRequest, enqueue_ai_job, get_ai_job
+from source.jobs import AiJobRequest, cancel_ai_job, enqueue_ai_job, get_ai_job
 from source.status import ProcessingStatusRequest, calculate_processing_status
 
 router = APIRouter()
@@ -20,8 +20,16 @@ class AiJobCreatePayload(InterviewContextPayload):
     media_path: str | None = Field(default=None, alias="mediaPath")
     media_url: str | None = Field(default=None, alias="mediaUrl")
     media_storage_key: str | None = Field(default=None, alias="mediaStorageKey")
+    edited_video_upload_url: str | None = Field(default=None, alias="editedVideoUploadUrl")
+    edited_video_upload_method: str = Field(default="PUT", alias="editedVideoUploadMethod")
+    edited_video_content_type: str = Field(default="video/mp4", alias="editedVideoContentType")
+    process_edited_video: bool | None = Field(default=None, alias="processEditedVideo")
+    require_edited_video_upload: bool = Field(default=False, alias="requireEditedVideoUpload")
+    segmentation_mode: str = Field(default="namo-turn", alias="segmentationMode")
     media_duration_seconds: float | None = Field(default=None, alias="mediaDurationSeconds")
     estimated_processing_seconds: float | None = Field(default=None, alias="estimatedProcessingSeconds")
+    timeout_seconds: float | None = Field(default=None, alias="timeoutSeconds")
+    trace_id: str | None = Field(default=None, alias="traceId")
     language: str = "ko"
     speaker_hint: str | None = Field(default=None, alias="speakerHint")
     provider_mode: str = Field(
@@ -57,8 +65,16 @@ def create_ai_job_endpoint(payload: AiJobCreatePayload) -> dict[str, Any]:
         media_path=payload.media_path,
         media_url=payload.media_url,
         media_storage_key=payload.media_storage_key,
+        edited_video_upload_url=payload.edited_video_upload_url,
+        edited_video_upload_method=payload.edited_video_upload_method,
+        edited_video_content_type=payload.edited_video_content_type,
+        process_edited_video=payload.process_edited_video,
+        require_edited_video_upload=payload.require_edited_video_upload,
+        segmentation_mode=payload.segmentation_mode,
         media_duration_seconds=payload.media_duration_seconds,
         estimated_processing_seconds=payload.estimated_processing_seconds,
+        timeout_seconds=payload.timeout_seconds,
+        trace_id=payload.trace_id,
         language=payload.language,
         speaker_hint=payload.speaker_hint or payload.context_speaker_hint,
         provider_mode=payload.provider_mode,
@@ -112,6 +128,15 @@ def get_job_status_endpoint(
         review_required=review_required,
     )
     return calculate_processing_status(request)
+
+
+@router.post("/{job_id}/cancel")
+def cancel_job_endpoint(job_id: str) -> dict[str, Any]:
+    canceled = cancel_ai_job(job_id)
+    if not canceled:
+        raise HTTPException(status_code=404, detail=f"AI job not found: {job_id}")
+    job = get_ai_job(job_id)
+    return _format_job_polling_response(job or {"jobId": job_id, "status": "canceled"}, include_result=False)
 
 
 def _format_job_polling_response(job: dict[str, Any], *, include_result: bool) -> dict[str, Any]:

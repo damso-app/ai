@@ -144,9 +144,9 @@ storagePublicBaseUrl=
 5. 질문은 영상 전체 구간 상단 중앙에 계속 overlay한다.
 6. 자막은 caption segment 시간에 맞춰 하단 중앙에 overlay한다.
 7. FFmpeg `drawtext`로 mp4 결과물을 생성하고 `outputMediaPath`를 반환한다.
-8. `uploadToStorage=true`이면 Object Storage 업로드를 시도하고 `outputMediaUrl`, `storageKey`, `storage`를 반환한다.
+8. `uploadToStorage=true`이면 GCS 업로드를 시도하고 `outputMediaUrl`, `storageKey`, `storage`를 반환한다.
 
-## Object Storage Upload
+## GCS Upload
 
 | Field | 설명 |
 |---|---|

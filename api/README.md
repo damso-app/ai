@@ -93,7 +93,7 @@ X-Damso-AI-Key: <token>
 
 ## 운영 권장 비동기 Job 흐름
 
-앱서버가 영상 원본을 Object Storage에 업로드한 뒤, AI 서버에는 signed URL과 인터뷰 컨텍스트만 전달한다. AI 서버는 Redis queue에 작업을 넣고 즉시 `202 Accepted`를 반환한다. 원본 파일 multipart 업로드는 Postman/로컬 검증용으로만 사용한다.
+앱서버가 영상 원본을 GCS에 업로드한 뒤, AI 서버에는 GCS signed download URL과 인터뷰 컨텍스트만 전달한다. 가공 영상이 필요하면 GCS signed PUT URL을 `editedVideoUploadUrl`로 함께 전달한다. AI 서버는 Redis queue에 작업을 넣고 즉시 `202 Accepted`를 반환한다. 원본 파일 multipart 업로드는 Postman/로컬 검증용으로만 사용한다.
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/v1/ai/jobs \
@@ -107,7 +107,8 @@ curl -X POST http://127.0.0.1:8000/api/v1/ai/jobs \
     "question": "자녀에게 들었던 말이나 행동 중 기억에 남는 가장 고마웠던 순간은 언제였나요?",
     "receive_user": "최기섭",
     "receive_role": "아버지",
-    "mediaUrl": "https://object-storage.example.com/signed/answers/ans_001.mov",
+    "mediaUrl": "https://storage.googleapis.com/damso-videos/answers/ans_001.mov?X-Goog-Algorithm=...",
+    "editedVideoUploadUrl": "https://storage.googleapis.com/damso-videos/answers/ans_001_edited.mp4?X-Goog-Algorithm=...",
     "mediaDurationSeconds": 39.9,
     "includeDownstream": true,
     "providerMode": "auto",
@@ -161,9 +162,9 @@ curl -X POST http://127.0.0.1:8000/api/v1/ai/jobs \
 
 ## 기술 스택
 
-- 현재 AI 서버: FastAPI, Redis-backed queue, background worker, Object Storage signed URL download, callback/polling.
+- 현재 AI 서버: FastAPI, Redis-backed queue, background worker, GCS signed URL download, callback/polling.
 - 운영 확장: worker를 API 프로세스에서 분리하고 Redis + RQ/Celery 또는 RabbitMQ 기반 worker queue로 확장.
-- 영상 저장: S3 호환 Object Storage, signed URL, lifecycle policy.
+- 영상 저장: GCS, signed URL, lifecycle policy.
 - 앱서버 책임: `answers`, `video_clips`, `ai_jobs` DB 저장, 사용자 권한, callback 수신, 프론트 상태 API.
 - AI 서버 책임: media download, AI-002~AI-009 pipeline 실행, fallback, callback 전송.
 - 보안: AI 서버 private network 배치, App Server 전용 API key 또는 mTLS, callback token, short-lived signed URL.
@@ -283,7 +284,7 @@ curl -X POST http://127.0.0.1:8000/api/v1/ai/overlay/subtitle \
 
 `segments`를 직접 넣으면 STT를 다시 돌리지 않고 해당 segment 기준으로 렌더링한다. `segments`가 비어 있고 `runSttIfMissing=true`이면 AI-002 STT를 먼저 실행한다. 질문은 검정 반투명 배경과 함께 영상 전체 구간 상단에 고정되고, 자막은 배경 없이 `captionSegments` 시간에 맞춰 하단에 표시된다. `segmentationMode` 기본값은 `namo-turn`이며 `none`, `pyannote`, `namo-turn`을 지원한다. `namo-turn`에서는 whisper STT와 Namo 모델 prewarm을 병렬로 시작한다. `pyannote`는 Hugging Face 모델 조건 동의가 필요하다.
 
-`uploadToStorage=true`를 넣으면 생성된 mp4를 Object Storage에 업로드한다. GCP Storage bucket이 아직 없으면 `storage.uploaded=false`와 `skippedReason`이 응답에 포함된다. 나중에 `DAMSO_GCS_BUCKET`, `GOOGLE_APPLICATION_CREDENTIALS`, `DAMSO_GCS_PUBLIC_BASE_URL`을 채우면 같은 API로 `outputMediaUrl`이 반환된다.
+`uploadToStorage=true`를 넣으면 생성된 mp4를 GCS에 업로드한다. GCP Storage bucket이 아직 없으면 `storage.uploaded=false`와 `skippedReason`이 응답에 포함된다. 나중에 `DAMSO_GCS_BUCKET`, `GOOGLE_APPLICATION_CREDENTIALS`, `DAMSO_GCS_PUBLIC_BASE_URL`을 채우면 같은 API로 `outputMediaUrl`이 반환된다.
 
 LangChain output parser 경로를 테스트하려면 optional dependency 설치 후 `"parserMode": "langchain"`을 추가한다.
 

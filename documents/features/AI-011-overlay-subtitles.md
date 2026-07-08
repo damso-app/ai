@@ -86,7 +86,7 @@ AI-002 STT 결과의 timestamp segment를 기반으로 답변 영상에 질문�
 - 기본 `segmentationMode`는 `namo-turn`이다.
 - `namo-turn`은 whisper STT와 Namo 모델 prewarm을 병렬로 시작한다.
 - pyannote 모델은 Hugging Face 조건 동의와 access token이 필요하며, 접근 실패 시 기본 segmentation으로 fallback한다.
-- `uploadToStorage=true`이면 렌더링된 mp4를 Object Storage에 업로드하고 `outputMediaUrl`, `storageKey`, `storage`를 반환한다.
+- `uploadToStorage=true`이면 렌더링된 mp4를 GCS에 업로드하고 `outputMediaUrl`, `storageKey`, `storage`를 반환한다.
 - GCS bucket/base URL은 `DAMSO_GCS_BUCKET`, `DAMSO_GCS_PUBLIC_BASE_URL` 또는 요청 필드로 나중에 채운다.
 
 ## Endpoint

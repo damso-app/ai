@@ -234,7 +234,7 @@ failed
 | status | ai_processing_status | N | N | N | N | `queued`, `processing`, `completed`, `failed`를 포함하도록 enum 확장 권장 |
 | progress | SMALLINT | N | N | N | Y | AI job 응답 `progress` |
 | current_step_label | VARCHAR(100) | N | N | N | Y | AI job 응답 `currentStepLabel` |
-| media_storage_key | TEXT | N | N | N | Y | Object Storage key |
+| media_storage_key | TEXT | N | N | N | Y | GCS object key |
 | media_signed_url_expires_at | TIMESTAMPTZ | N | N | N | Y | signed URL 만료 시각 |
 | callback_url | TEXT | N | N | N | Y | AI 서버가 완료 시 호출할 앱서버 내부 URL |
 | callback_delivered | BOOLEAN | N | N | N | N | callback 성공 여부. 기본값 `false` |

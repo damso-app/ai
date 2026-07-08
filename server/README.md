@@ -24,7 +24,10 @@ server/
 ├── 6_endpoint_check.sh Tailscale endpoint 확인 스크립트
 ├── 7_funnel_start.sh Tailscale Funnel 공개 HTTPS endpoint 시작
 ├── 8_funnel_stop.sh  Tailscale Funnel 중지
-└── 9_funnel_status.sh Tailscale Funnel 상태 확인
+├── 9_funnel_status.sh Tailscale Funnel 상태 확인
+├── 10_api_run_prod.sh 운영용 API only 실행
+├── 11_worker_run_prod.sh 운영용 worker only 실행
+└── RUNBOOK.md 운영 장애 대응 문서
 ```
 
 ## 실행 기준
@@ -79,6 +82,24 @@ docker exec -it damso-ai bash
 cd /workspace
 bash server/5_worker_run.sh
 ```
+
+운영 기준 분리 실행:
+
+```bash
+docker exec -it damso-ai bash
+cd /workspace
+bash server/10_api_run_prod.sh
+```
+
+다른 터미널 또는 별도 container/process에서 worker 실행:
+
+```bash
+docker exec -it damso-ai bash
+cd /workspace
+bash server/11_worker_run_prod.sh
+```
+
+운영 장애 대응은 [RUNBOOK.md](/home/medisc/eiden/DAMSO-APP/ai/server/RUNBOOK.md)를 기준으로 한다.
 
 Tailscale endpoint 확인:
 
@@ -151,7 +172,8 @@ GET  https://eiden-main-gpu.tailf7cde3.ts.net/api/v1/ai/jobs/{job_id}
 
 권장:
 
-- S3/NCP Object Storage 같은 public 또는 VPC-accessible signed URL
+- GCS 같은 public 또는 VPC-accessible signed URL
+- 서비스 계정 credential을 AI 서버에 둘 수 있는 내부 배치에서는 `gs://bucket/object`도 사용할 수 있다.
 - AI 컨테이너가 접근 가능한 사설망 URL
 
 주의:
@@ -166,6 +188,8 @@ Redis queue 환경 변수:
 DAMSO_AI_QUEUE_BACKEND=redis
 DAMSO_REDIS_URL=redis://damso-redis:6379/0
 DAMSO_REDIS_PREFIX=damso:ai
+DAMSO_AI_START_EMBEDDED_WORKER=false
+DAMSO_AI_JOB_TIMEOUT_SEC=900
 ```
 
 STT/worker 기본 환경 변수:
@@ -178,9 +202,23 @@ DAMSO_WHISPER_NUM_WORKERS=8
 DAMSO_AI_WORKER_CONCURRENCY=2
 ```
 
+운영 보안/리소스 제한 환경 변수:
+
+```bash
+DAMSO_ALLOW_FILE_MEDIA_URL=false
+DAMSO_MEDIA_URL_ALLOWED_HOSTS=storage.googleapis.com
+DAMSO_MEDIA_ALLOWED_CONTENT_TYPES=video/mp4,video/quicktime,video/x-m4v,application/octet-stream
+DAMSO_MEDIA_DOWNLOAD_MAX_BYTES=0
+DAMSO_MEDIA_FILE_MAX_BYTES=0
+DAMSO_MEDIA_MAX_DURATION_SEC=0
+DAMSO_EDITED_VIDEO_UPLOAD_ALLOWED_HOSTS=storage.googleapis.com
+```
+
+`DAMSO_MEDIA_URL_ALLOWED_HOSTS`와 `DAMSO_EDITED_VIDEO_UPLOAD_ALLOWED_HOSTS`는 쉼표로 구분한다. GCS signed URL은 보통 `storage.googleapis.com`을 사용한다.
+
 `providerMode=auto`는 local faster-whisper를 먼저 사용하고, 실패하면 OpenRouter STT `microsoft/mai-transcribe-1.5`로 fallback한다. OpenRouter STT는 현재 연동상 전체 transcript 중심이므로 자막 오버레이에는 local faster-whisper의 `segments[].startMs`, `segments[].endMs`를 사용한다.
 
-AI-011 결과 영상 Object Storage 업로드 환경 변수:
+AI-011 결과 영상 GCS 업로드 환경 변수:
 
 ```bash
 DAMSO_STORAGE_PROVIDER=gcs

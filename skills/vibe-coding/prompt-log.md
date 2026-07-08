@@ -73,7 +73,7 @@ Namo Turn Detector를 whisper와 결합하고 병렬 처리한다.
 
 ```text
 앱서버가 영상 파일을 AI 서버에 보내면 AI 서버가 처리하고 결과를 반환한다.
-Object Storage + AI Job Queue + callback/polling 구조로 운영할 수 있게 한다.
+GCS + AI Job Queue + callback/polling 구조로 운영할 수 있게 한다.
 외부 통신은 Vercel 대신 Tailscale Funnel을 사용한다.
 ```
 

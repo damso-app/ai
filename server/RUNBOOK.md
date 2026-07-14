@@ -51,6 +51,57 @@ docker restart damso-redis
 
 Redis 복구 후 worker를 재시작한다. Redis는 queue/polling cache이며 최종 상태의 주인은 웹서버 DB `ai_jobs`가 되어야 한다.
 
+## API/Funnel Health 단기 자동 복구
+
+증상:
+
+- `GET /api/v1/ai/health`는 로컬에서 정상인데 public Funnel HTTPS가 TLS 오류로 실패한다.
+- 백엔드에서 일시적으로 AI 서버 연결 실패가 발생한다.
+- `damso-ai`, `damso-redis` 컨테이너 또는 컨테이너 내부 API 프로세스 상태를 빠르게 점검해야 한다.
+
+1회 점검 및 복구:
+
+```bash
+cd /home/medisc/eiden/DAMSO-APP/ai/server
+bash 12_health_watchdog.sh --once
+```
+
+반복 감시:
+
+```bash
+cd /home/medisc/eiden/DAMSO-APP/ai/server
+DAMSO_WATCHDOG_INTERVAL_SEC=30 bash 12_health_watchdog.sh --loop
+```
+
+복구 순서:
+
+1. `damso-redis` 컨테이너 실행 여부 확인 및 `docker start`
+2. `damso-ai` 컨테이너 실행 여부 확인 및 `docker start`
+3. 컨테이너 내부 `uvicorn api.main:app` 프로세스 확인 및 재시작
+4. 로컬 `http://127.0.0.1:8000/api/v1/ai/health` 확인
+5. public Funnel `https://<tailscale-dns>/api/v1/ai/health` 확인
+6. public Funnel만 실패하면 `tailscaled` 재시작 후 Funnel 설정 재적용
+
+운영 안정화를 위해 이 스크립트는 systemd timer, cron, supervisor 중 하나로 상시 실행하는 것을 권장한다.
+
+## Trailing Slash Redirect 방지
+
+표준 endpoint는 trailing slash 없는 형태다.
+
+```text
+POST /api/v1/ai/jobs
+GET  /api/v1/ai/jobs/{jobId}
+POST /api/v1/ai/jobs/{jobId}/cancel
+```
+
+백엔드 retry나 HTTP client 설정으로 slash가 붙어도 307 redirect가 발생하지 않도록 아래 경로도 같은 handler에서 처리한다.
+
+```text
+POST /api/v1/ai/jobs/
+GET  /api/v1/ai/jobs/{jobId}/
+POST /api/v1/ai/jobs/{jobId}/cancel/
+```
+
 ## Worker 재시작
 
 증상:

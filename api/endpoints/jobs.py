@@ -51,6 +51,7 @@ class AiJobCreatePayload(InterviewContextPayload):
     callback_token: str | None = Field(default=None, alias="callbackToken")
 
 
+@router.post("/", status_code=status.HTTP_202_ACCEPTED, include_in_schema=False)
 @router.post("", status_code=status.HTTP_202_ACCEPTED)
 def create_ai_job_endpoint(payload: AiJobCreatePayload) -> dict[str, Any]:
     request = AiJobRequest(
@@ -94,6 +95,7 @@ def create_ai_job_endpoint(payload: AiJobCreatePayload) -> dict[str, Any]:
     return enqueue_ai_job(request)
 
 
+@router.get("/{job_id}/", include_in_schema=False)
 @router.get("/{job_id}")
 def get_job_status_endpoint(
     job_id: str,
@@ -130,6 +132,7 @@ def get_job_status_endpoint(
     return calculate_processing_status(request)
 
 
+@router.post("/{job_id}/cancel/", include_in_schema=False)
 @router.post("/{job_id}/cancel")
 def cancel_job_endpoint(job_id: str) -> dict[str, Any]:
     canceled = cancel_ai_job(job_id)

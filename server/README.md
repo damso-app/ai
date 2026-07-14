@@ -27,6 +27,7 @@ server/
 ├── 9_funnel_status.sh Tailscale Funnel 상태 확인
 ├── 10_api_run_prod.sh 운영용 API only 실행
 ├── 11_worker_run_prod.sh 운영용 worker only 실행
+├── 12_health_watchdog.sh API/Redis/Funnel health 점검 및 단기 자동 복구
 └── RUNBOOK.md 운영 장애 대응 문서
 ```
 
@@ -101,6 +102,22 @@ bash server/11_worker_run_prod.sh
 
 운영 장애 대응은 [RUNBOOK.md](/home/medisc/eiden/DAMSO-APP/ai/server/RUNBOOK.md)를 기준으로 한다.
 
+운영 health 단기 자동 복구:
+
+```bash
+cd /home/medisc/eiden/DAMSO-APP/ai/server
+bash 12_health_watchdog.sh --once
+```
+
+반복 감시:
+
+```bash
+cd /home/medisc/eiden/DAMSO-APP/ai/server
+DAMSO_WATCHDOG_INTERVAL_SEC=30 bash 12_health_watchdog.sh --loop
+```
+
+`12_health_watchdog.sh`는 `damso-redis`, `damso-ai`, 컨테이너 내부 API 프로세스, 로컬 health, Tailscale Funnel public health를 순서대로 확인한다. 로컬 API가 살아 있는데 public HTTPS만 실패하면 `tailscaled`와 Funnel 설정을 재적용한다.
+
 Tailscale endpoint 확인:
 
 ```bash
@@ -165,6 +182,8 @@ GET  https://eiden-main-gpu.tailf7cde3.ts.net/api/v1/ai/health
 POST https://eiden-main-gpu.tailf7cde3.ts.net/api/v1/ai/jobs
 GET  https://eiden-main-gpu.tailf7cde3.ts.net/api/v1/ai/jobs/{job_id}
 ```
+
+표준 운영 경로는 trailing slash 없는 형태다. 다만 백엔드 retry 또는 HTTP client 설정으로 `/api/v1/ai/jobs/`, `/api/v1/ai/jobs/{job_id}/`, `/api/v1/ai/jobs/{job_id}/cancel/`가 들어와도 FastAPI redirect 없이 같은 endpoint에서 처리한다.
 
 ## mediaUrl 네트워크 조건
 
